@@ -1,0 +1,97 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Structured Output Doctor — LLM JSON Validator & Safe Repair</title>
+<style>
+*{box-sizing:border-box}body{font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f1f5f9;color:#0f172a;margin:0}
+header{background:linear-gradient(135deg,#0b1220,#164e63 55%,#0891b2);color:#fff;border-radius:20px;margin:20px auto;max-width:1180px;padding:40px 36px;box-shadow:0 18px 44px rgba(2,6,23,.35)}
+.eyebrow{font-size:11px;letter-spacing:.22em;text-transform:uppercase;opacity:.85}
+h1{font-size:34px;font-weight:800;margin:10px 0}header p{font-size:15.5px;max-width:760px;line-height:1.55;opacity:.94}
+.chip{display:inline-block;border:1px solid #ffffff66;border-radius:999px;padding:5px 12px;margin:4px 4px 0 0;font-size:13px}
+.wrap{max-width:1180px;margin:auto;padding:0 20px 28px}.grid{display:grid;grid-template-columns:5fr 6fr;gap:20px}@media(max-width:860px){.grid{grid-template-columns:1fr}}
+.card{background:#fff;border-radius:18px;padding:24px;box-shadow:0 6px 24px rgba(2,6,23,.06)}
+.card h2{margin:0 0 6px;font-size:19px}.hint{color:#64748b;font-size:14px;margin:0 0 14px;line-height:1.5}
+textarea{width:100%;min-height:260px;border:1px solid #cbd5e1;border-radius:12px;padding:12px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px;line-height:1.5}
+button{background:#0891b2;color:#fff;border:0;border-radius:12px;padding:13px 20px;font-weight:700;cursor:pointer;font-size:15px;box-shadow:0 8px 22px #0891b259}
+button.secondary{background:#e2e8f0;color:#0f172a;box-shadow:none}button:hover{filter:brightness(1.07)}
+.badge{border-radius:14px;padding:16px 18px;font-weight:700;font-size:17px;margin-bottom:14px;line-height:1.45}
+.badge-good{background:#ecfdf5;color:#065f46}.badge-warn{background:#fffbeb;color:#92400e}.badge-bad{background:#fff1f2;color:#9f1239}.badge-idle{background:#f1f5f9;color:#334155}
+pre{white-space:pre-wrap;background:#0b1220;color:#e5e7eb;padding:16px;border-radius:12px;max-height:460px;overflow:auto;font-size:13px;line-height:1.55}
+footer{color:#475569;font-size:14px;margin-top:22px;line-height:1.6}a{color:#0891b2;font-weight:600}
+</style></head><body>
+<header><div class="eyebrow">LLM Structured Output · JSON Validation · Data Quality</div><h1>🩺 Structured Output Doctor</h1><p>Validate LLM structured JSON against a schema, apply only safe repairs, list every repair — and never invent a missing value. VALID, REPAIRED or INVALID.</p>
+<span class="chip">VALID / REPAIRED / INVALID</span><span class="chip">Never invents data</span><span class="chip">Runs in your browser</span><span class="chip">No API keys</span></header>
+<div class="wrap"><div class="grid">
+<section class="card"><h2>1 · Paste schema + raw LLM output</h2><p class="hint">JSON with a "schema" (required, type, enum, min/max, lengths) and the raw "output" exactly as the model returned it. The example is a fictional clinic intake extraction with five cosmetic faults — and one missing phone number.</p>
+<button class="secondary" onclick="loadExample()">Load the example</button><br><br>
+<textarea id="input" aria-label="Input JSON" placeholder="Load the example, or paste your own JSON here."></textarea><br><br>
+<button onclick="run()">🩺 Run the doctor</button></section>
+<section class="card"><h2>2 · Verdict</h2><p class="hint">Verdict first, then repairs applied and violations refused. The full CLI adds pipeline exit codes.</p>
+<div id="badge" class="badge badge-idle">Load the example, then run the check.</div>
+<pre id="out">Your report will appear here.</pre></section>
+</div>
+<footer>Built by <b>Arman Ahmed</b> · AI Engineering, Karachi · <a href="https://github.com/armanahmed3/structured-output-doctor">GitHub repo — star / fork</a><br>
+Runs fully in this Space · No API keys · Nothing you enter is stored or uploaded.</footer></div>
+<script>
+
+const EXAMPLE = {"output": "```json\n{\"patient_name\": \"Fictional Patient\", \"age\": \"34\", \"visit_type\": \"Cleaning\", \"pain_level\": \"7\",}\n```", "schema": {"age": {"max": 120, "min": 0, "required": true, "type": "integer"}, "pain_level": {"max": 10, "min": 0, "required": false, "type": "integer"}, "patient_name": {"max_length": 80, "min_length": 2, "required": true, "type": "string"}, "phone": {"min_length": 7, "required": true, "type": "string"}, "visit_type": {"enum": ["cleaning", "checkup", "filling", "emergency"], "required": true, "type": "string"}}};
+function loadExample(){document.getElementById('input').value=JSON.stringify(EXAMPLE,null,2);setBadge('idle','Example loaded — now run the doctor.');}
+function parseRaw(raw,repairs){
+ if(raw&&typeof raw==='object')return raw;
+ if(typeof raw!=='string')return null;
+ let text=raw.trim();
+ const fence=text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/);
+ if(fence){text=fence[1].trim();repairs.push('stripped markdown code fence');}
+ try{return JSON.parse(text);}catch(e){}
+ const fixed=text.replace(/,\s*([}\]])/g,'$1');
+ if(fixed!==text){try{const v=JSON.parse(fixed);repairs.push('removed trailing comma(s)');return v;}catch(e){}}
+ const a=text.indexOf('{'),b=text.lastIndexOf('}');
+ if(a>0&&b>a){try{const v=JSON.parse(text.slice(a,b+1).replace(/,\s*([}\]])/g,'$1'));repairs.push('extracted JSON object from surrounding prose');return v;}catch(e){}}
+ return null;
+}
+function typeOk(v,t){if(t==='string')return typeof v==='string';if(t==='integer')return Number.isInteger(v);
+ if(t==='number')return typeof v==='number';if(t==='boolean')return typeof v==='boolean';
+ if(t==='array')return Array.isArray(v);if(t==='object')return v!==null&&typeof v==='object'&&!Array.isArray(v);return false;}
+function run(){
+ const payload=parseInput(); if(!payload) return;
+ const schema=payload.schema||{}; const repairs=[],violations=[],warnings=[];
+ let value=parseRaw(payload.output,repairs);
+ if(value===null||typeof value!=='object'||Array.isArray(value)){
+  setBadge('bad','INVALID — output is not parseable JSON object');
+  showReport('Verdict: INVALID\n\nThe raw output could not be parsed as a JSON object.');return;}
+ value=Object.assign({},value);
+ Object.keys(schema).forEach(field=>{const spec=schema[field];
+  if(!(field in value)||value[field]===null){
+   if(spec.required)violations.push(field+': required field is missing — not invented, the model must supply it');
+   return;}
+  let v=value[field];
+  if(typeof v==='string'&&(spec.type==='integer'||spec.type==='number')&&v.trim()!==''&&!isNaN(Number(v))){
+   const n=Number(v); if(spec.type!=='integer'||Number.isInteger(n)){repairs.push(field+": converted numeric string '"+v+"' to "+n);v=n;}}
+  else if(typeof v==='string'&&spec.type==='boolean'&&['true','false'].includes(v.trim().toLowerCase())){
+   const b=v.trim().toLowerCase()==='true';repairs.push(field+": converted string '"+v+"' to boolean "+b);v=b;}
+  else if(typeof v==='string'&&spec.enum){const opt=spec.enum.find(o=>typeof o==='string'&&o.toLowerCase()===v.trim().toLowerCase()&&o!==v);
+   if(opt){repairs.push(field+": normalised enum case '"+v+"' to '"+opt+"'");v=opt;}}
+  else if(typeof v==='string'&&v!==v.trim()){repairs.push(field+': trimmed surrounding whitespace');v=v.trim();}
+  value[field]=v;
+  if(spec.type&&!typeOk(v,spec.type)){violations.push(field+': expected '+spec.type+', got '+typeof v+' ('+JSON.stringify(v)+')');return;}
+  if(spec.enum&&!spec.enum.includes(v))violations.push(field+': '+JSON.stringify(v)+' is not one of '+JSON.stringify(spec.enum));
+  if(typeof v==='number'){if(spec.min!==undefined&&v<spec.min)violations.push(field+': '+v+' is below minimum '+spec.min);
+   if(spec.max!==undefined&&v>spec.max)violations.push(field+': '+v+' is above maximum '+spec.max);}
+  if(typeof v==='string'){if(spec.min_length!==undefined&&v.length<spec.min_length)violations.push(field+': shorter than '+spec.min_length+' characters');
+   if(spec.max_length!==undefined&&v.length>spec.max_length)violations.push(field+': longer than '+spec.max_length+' characters');}});
+ Object.keys(value).forEach(f=>{if(!(f in schema))warnings.push(f+': not in schema (kept, but flagged)');});
+ const verdict=violations.length?'INVALID':(repairs.length?'REPAIRED':'VALID');
+ setBadge(verdict==='VALID'?'good':verdict==='REPAIRED'?'warn':'bad',
+  verdict+' — '+repairs.length+' safe repair(s), '+violations.length+' violation(s)');
+ const lines=['Verdict: '+verdict];
+ if(repairs.length)lines.push('','Safe repairs applied:','- '+repairs.join('\n- '));
+ if(violations.length)lines.push('','Violations (not repaired — would mean inventing data):','- '+violations.join('\n- '));
+ if(warnings.length)lines.push('','Warnings:','- '+warnings.join('\n- '));
+ lines.push('','Resulting value:',JSON.stringify(value,null,2));
+ showReport(lines.join('\n'));
+}
+
+
+function setBadge(kind,text){const b=document.getElementById('badge');b.className='badge badge-'+kind;b.textContent=text;}
+function showReport(text){document.getElementById('out').textContent=text;}
+function parseInput(){try{return JSON.parse(document.getElementById('input').value);}catch(e){setBadge('bad','That is not valid JSON — load the example to see the expected shape.');showReport(String(e));return null;}}
+loadExample();
+</script></body></html>
